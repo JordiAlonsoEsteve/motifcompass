@@ -8,8 +8,9 @@ Every step hands on a table whose rows are named genes, and the names are checke
     Y          genes x samples    (expression)
 """
 
-import pandas as pd
 import matplotlib.pyplot as plt
+import pandas as pd
+
 import motifcompass as mc
 
 # ---------------------------------------------------------------- 1. Expression
