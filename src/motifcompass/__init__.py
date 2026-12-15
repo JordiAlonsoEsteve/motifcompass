@@ -8,19 +8,19 @@ except PackageNotFoundError:  # running from source without installing
     __version__ = "0.0.0+unknown"
 
 
+from motifcompass.io import match_genes, read_fasta, read_meme
 from motifcompass.model import SparseRDA
-from motifcompass.io import read_fasta, read_meme, match_genes
+from motifcompass.plotting.triplots import triplot
 from motifcompass.representations import KmerRepresentation, PWMRepresentation
 from motifcompass.tuning import SparseRDA_CV
-from motifcompass.plotting.triplots import triplot
 
 __all__ = [
+    "KmerRepresentation",
+    "PWMRepresentation",
     "SparseRDA",
     "SparseRDA_CV",
     "match_genes",
     "read_fasta",
     "read_meme",
-    "KmerRepresentation",
-    "PWMRepresentation",
     "triplot",
 ]
