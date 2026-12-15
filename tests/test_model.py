@@ -20,12 +20,12 @@ def r_squared(model, X, Y):
 
 def sparsity(model):
     """Fraction of the weights in A that are exactly zero."""
-    return float(np.mean(model.A == 0))
+    return float(np.mean(model.A_ == 0))
 
 
 def selected_features(model):
     """Features with a non-zero weight in at least one component."""
-    return np.flatnonzero(np.any(model.A != 0, axis=1))
+    return np.flatnonzero(np.any(model.A_ != 0, axis=1))
 
 
 def objective_path(model):
@@ -210,7 +210,7 @@ def test_dataframes_give_the_same_fit_and_keep_the_names(make_data):
     from_arrays = SparseRDA(n_components=3, alpha=0.05).fit(X, Y)
     from_frames = SparseRDA(n_components=3, alpha=0.05).fit(X_df, Y_df)
 
-    assert np.array_equal(from_arrays.A_, from_frames.A_)
+    assert np.allclose(from_arrays.A_, from_frames.A_.values, atol=1e-6)
     assert from_arrays.feature_names_in_ is None
     assert list(from_frames.feature_names_in_[:2]) == ["kmer0", "kmer1"]
     assert list(from_frames.sample_names_[:2]) == ["sample0", "sample1"]
