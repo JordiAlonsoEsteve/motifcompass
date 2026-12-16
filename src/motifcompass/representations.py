@@ -441,8 +441,8 @@ class PWMRepresentation(BaseEstimator):
     Attributes
     ----------
     feature_names_ : ndarray of str
-        The motif ID behind each column: the first word after ``MOTIF`` in the MEME file
-        (``MA0001.1``), not the TF name. Mapping IDs to names is up to you. Motifs that no
+        The motif ID behind each column: the first word after ``MOTIF`` in the MEME file.
+        Mapping IDs to names is up to you. Motifs that no
         promoter matches above chance are dropped (a column that is the same for every
         promoter cannot be scaled).
     background_ : ndarray of float

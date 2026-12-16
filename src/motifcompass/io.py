@@ -11,11 +11,13 @@ import gzip
 import os
 import re
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Union
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 PathLike = Union[str, "os.PathLike[str]"]
 
@@ -123,8 +125,15 @@ def read_meme(path: PathLike) -> dict[str, np.ndarray]:
                 raise ValueError(f"{name_of_file}: a MOTIF line has no name.")
             current = words[1]
             if current in declared:
-                raise ValueError(f"{name_of_file}: motif name {current!r} is used twice.")
-            declared.append(current)
+                # raise ValueError(f"{name_of_file}: motif name {current!r} is used twice.")
+                # rather we just ignore the second declaration, because MEME files sometimes have duplicates.
+                warnings.warn(
+                    f"{name_of_file}: motif name {current!r} is used twice. Ignoring the second declaration.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            else:
+                declared.append(current)
         elif line.startswith("letter-probability matrix"):
             if current is None:
                 raise ValueError(f"{name_of_file}: a matrix appears before any MOTIF line.")
@@ -168,6 +177,79 @@ def read_meme(path: PathLike) -> dict[str, np.ndarray]:
             f"{name_of_file}: no 'letter-probability matrix' for motif(s): {_preview(missing)}"
         )
     return motifs
+
+
+def write_meme(motifs: Mapping[str, ArrayLike | pd.DataFrame], path: PathLike) -> None:
+    """Write motifs to a MEME-format file, the inverse of :func:`read_meme`.
+
+    Parameters
+    ----------
+    motifs : dict
+        Motif name -> probability matrix with one row per position and four columns in the
+        order A, C, G, T (what :func:`read_meme` and ``motifs_from_loadings`` return). A
+        DataFrame is also fine if its columns are named A, C, G and T, in any order.
+        Each row must sum to 1 (within 0.01, as :func:`read_meme` requires).
+    path : str or path
+        Where to write the file. An existing file is overwritten.
+
+    The file has the uniform background (0.25 for each letter) that MEME-suite tools such as
+    TOMTOM expect, and both strands. Probabilities are written with six decimals.
+    """
+    if not isinstance(motifs, Mapping):
+        raise TypeError(
+            "motifs must be a dict of motif name -> probability matrix, "
+            f"not {type(motifs).__name__}."
+        )
+    if not motifs:
+        raise ValueError("There are no motifs to write.")
+
+    matrices: dict[str, np.ndarray] = {}
+    for name, matrix in motifs.items():
+        if not isinstance(name, str) or not name or name != "".join(name.split()):
+            raise ValueError(
+                f"Motif names must be non-empty text without spaces (read_meme takes the first "
+                f"word after MOTIF as the name), but got {name!r}."
+            )
+        if isinstance(matrix, pd.DataFrame):
+            if sorted(map(str, matrix.columns)) != list("ACGT"):
+                raise ValueError(
+                    f"Motif {name!r}: a DataFrame needs the columns A, C, G and T, "
+                    f"but has {_preview(matrix.columns)}."
+                )
+            matrix = matrix[["A", "C", "G", "T"]]
+        values = np.asarray(matrix, dtype=float)
+        if values.ndim != 2 or values.shape[0] == 0 or values.shape[1] != _MEME_ROW:
+            raise ValueError(
+                f"Motif {name!r}: the matrix must have one row per position and 4 columns "
+                f"(A, C, G, T), but its shape is {values.shape}."
+            )
+        if not np.isfinite(values).all() or (values < 0).any():
+            raise ValueError(f"Motif {name!r}: probabilities must be finite and not negative.")
+        if not np.allclose(values.sum(axis=1), 1.0, atol=0.01):
+            raise ValueError(f"Motif {name!r}: every row must sum to 1.")
+        matrices[name] = values
+
+    lines = [
+        "MEME version 4",
+        "",
+        "ALPHABET= ACGT",
+        "",
+        "strands: + -",
+        "",
+        "Background letter frequencies",
+        "A 0.25 C 0.25 G 0.25 T 0.25",
+        "",
+    ]
+    for name, values in matrices.items():
+        lines.append(f"MOTIF {name}")
+        lines.append(f"letter-probability matrix: alength= {_MEME_ROW} w= {len(values)}")
+        lines.extend(" " + "  ".join(f"{p:.6f}" for p in row) for row in values)
+        lines.append("")
+
+    path = Path(path)
+    if not path.parent.is_dir():
+        raise FileNotFoundError(f"The folder {path.parent} does not exist.")
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 # ----------------------------------------------------------------- aligning genes

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
@@ -13,6 +14,10 @@ from adjustText import adjust_text
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.transforms import Bbox
+from numpy.typing import ArrayLike
+
+from motifcompass.plotting.logos import _probabilities, logo
 
 __all__ = ["triplot"]
 
@@ -54,6 +59,134 @@ def _levels(s: pd.Series) -> list:
     return list(s.unique())
 
 
+_MOTIF_NAME = re.compile(r"PC_(\d+)_(pos|neg)")
+_LOGO_SHARE_PER_BASE = (0.018, 0.022)  # of the span of the data, on the x and on the y axis
+_LOGO_MAX_SHARE = 0.22  # of the span of the data, for one logo
+_LOGO_THICKNESS = 0.18  # of the span of the data on the y axis, for both kinds of logo
+_LOGO_OVERLAP = 0.5  # how much of a logo may lie over the data (behind the points)
+_LOGO_GAP = 0.012  # between a logo and the edge of the plot, as a share of the span
+
+
+def _check_motifs(motifs: object, n_components: int) -> dict[tuple[int, str], np.ndarray]:
+    """{'PC_1_pos': matrix, ...} -> {(1, 'pos'): matrix, ...}, with everything checked."""
+    if not isinstance(motifs, Mapping):
+        raise TypeError(
+            f"motifs must be a dict of name -> probability matrix, not {type(motifs).__name__}."
+        )
+    found = {}
+    for name, pwm in motifs.items():
+        match = _MOTIF_NAME.fullmatch(str(name))
+        if match is None:
+            raise ValueError(
+                f"motifs: the name {name!r} must look like 'PC_1_pos' or 'PC_1_neg': the "
+                "component number and the end of the axis. A motif without a sign cannot be "
+                "placed; make the motifs with signed=True."
+            )
+        component = int(match[1])
+        if not 1 <= component <= n_components:
+            raise ValueError(
+                f"motifs: {name!r} is for component {component}, but the model has "
+                f"{n_components} components."
+            )
+        try:
+            found[(component, match[2])] = _probabilities(pwm)
+        except ValueError as error:
+            raise ValueError(f"motifs[{name!r}]: {error}") from error
+    return found
+
+
+def _locator(ax: Axes, axis: int, pos: bool, length: float, gap: float, thick: float):
+    """Where a logo goes, worked out at draw time, when the limits are final.
+
+    Sizes are in data units. The logo stands on the line through the origin (kept inside
+    the plot), at the end of the axis that its side belongs to.
+    """
+
+    def locate(_small: Axes, _renderer: object) -> Bbox:
+        (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+        if axis == 1:
+            bottom = y1 - gap - length if pos else y0 + gap
+            right = min(max(0.0, x0 + thick), x1)
+            corners = [(right - thick, bottom), (right, bottom + length)]
+        else:
+            left = x1 - gap - length if pos else x0 + gap
+            base = min(max(0.0, y0), y1 - thick)
+            corners = [(left, base), (left + length, base + thick)]
+        (left_px, low_px), (right_px, high_px) = ax.transData.transform(corners)
+        box = Bbox([[left_px, low_px], [right_px, high_px]])
+        return box.transformed(ax.figure.transFigure.inverted())
+
+    return locate
+
+
+def _draw_logos(ax: Axes, pair: tuple[int, int], found: dict[tuple[int, str], np.ndarray]) -> None:
+    """Logos of the motifs of the two components of a panel, on the axes through the origin.
+
+    Positive scores are to the right and at the top, negative ones to the left and at the
+    bottom, so the ``pos`` motif of a component goes at that end of its axis, with an arrowhead.
+    The logos are sized in data units. Half of each may lie over the data, behind the points, and
+    the limits are widened at those ends for the other half, so the plot stays as large as it can.
+    """
+    wanted = [
+        (axis, side, found[(component, side)])
+        for axis, component in enumerate(pair)
+        for side in ("neg", "pos")
+        if (component, side) in found
+    ]
+    if not wanted:
+        return
+
+    spans = (np.ptp(ax.get_xlim()), np.ptp(ax.get_ylim()))
+    gap = [_LOGO_GAP * span for span in spans]
+    thick = _LOGO_THICKNESS * spans[1]
+    along = {
+        (axis, side): min(_LOGO_SHARE_PER_BASE[axis] * len(pwm), _LOGO_MAX_SHARE) * spans[axis]
+        for axis, side, pwm in wanted
+    }
+    # Room for the logos. The aspect is fixed on the data limits, so that is where it goes:
+    # a point beyond the current end of each axis that has a logo at that end.
+    (x0, x1), (y0, y1) = ax.dataLim.intervalx, ax.dataLim.intervaly
+    middle = ((x0 + x1) / 2, (y0 + y1) / 2)
+    room = []
+    for (axis, side), length in along.items():
+        beyond = (1 - _LOGO_OVERLAP) * length + gap[axis]
+        low, high = ((x0, x1), (y0, y1))[axis]
+        end = high + beyond if side == "pos" else low - beyond
+        room.append((end, middle[1]) if axis == 0 else (middle[0], end))
+    ax.update_datalim(room)
+    ax.set_autoscale_on(True)
+    ax.autoscale_view()
+    ax.set_aspect("equal", adjustable="datalim")
+
+    sign = {"pos": "+", "neg": "\u2212"}
+    arrow = {"arrowstyle": "-|>", "color": "#8c8c8c", "lw": 1.3, "shrinkA": 0, "shrinkB": 0}
+    for axis, side, pwm in wanted:
+        vertical, pos = axis == 1, side == "pos"
+        length = along[(axis, side)]
+
+        small = ax.inset_axes((0, 0, 1, 1))
+        small.set_zorder(1.5)  # above the grid and the axes, behind the samples and the arrows
+        small.set_axes_locator(_locator(ax, axis, pos, length, gap[axis], thick))
+        logo(pwm, small, vertical=vertical, ticks=False)
+
+        # an arrowhead on the axis, along the baseline of the logo, and which end it is
+        # (in the coordinates of the logo: x runs along a horizontal one, y along a vertical one)
+        tail, tip = ((1, 0), (1, 1)) if vertical else ((0, 0), (1, 0))
+        if not pos:
+            tail, tip = tip, tail
+        small.annotate(
+            "", tip, tail, xycoords="axes fraction", textcoords="axes fraction",
+            annotation_clip=False, arrowprops=arrow,
+        )  # fmt: skip
+        small.annotate(
+            f"PC{pair[axis]} {sign[side]}", tip, xycoords="axes fraction", color="#666666",
+            fontsize=8, textcoords="offset points", annotation_clip=False,
+            xytext=(5, -2 if pos else 2) if vertical else (-2 if pos else 2, -4),
+            ha="left" if vertical or not pos else "right",
+            va=("top" if pos else "bottom") if vertical else "top",
+        )  # fmt: skip
+
+
 # --------------------------------------------------------------------------- drawing
 def _arrows(
     ax: Axes,
@@ -63,8 +196,11 @@ def _arrows(
     ref: float,
     fill: float,
     n: int | None,
-) -> tuple[np.ndarray, list]:
-    """Draw the n longest rows of M as labelled arrows, rescaled so the longest reaches fill * ref."""
+) -> tuple[np.ndarray, list, np.ndarray]:
+    """Draw the n longest rows of M as labelled arrows, rescaled so the longest reaches fill * ref.
+
+    Returns the tips, the text objects and the labels of the arrows drawn.
+    """
     norm = np.linalg.norm(M, axis=1)
     top = np.argsort(-norm)[:n]
     top = top[norm[top] > 0]
@@ -91,7 +227,7 @@ def _arrows(
                 x, y, lab, color=color, fontsize=10, fontweight="500", path_effects=[HALO], zorder=4
             )
         )
-    return tips, texts
+    return tips, texts, np.asarray(labels)[top]
 
 
 def triplot(
@@ -104,12 +240,13 @@ def triplot(
     shape: str | None = None,
     size: str | None = None,
     Y: pd.DataFrame | None = None,
-    tfs: Sequence[str] | int | None = None,
+    tfs: Sequence[str] | int | bool | None = None,
     n_features: int = 10,
     palette: str | dict | None = None,
     size_range: tuple[float, float] = (35, 250),
     arrow_fill: float = 0.65,
     components: Sequence[tuple[int, int]] = ((1, 2),),
+    motifs: Mapping[str, ArrayLike] | None = None,
 ) -> tuple[Figure, np.ndarray]:
     """Biplot, or with ``tfs`` a triplot, of a fitted sparse RDA (or PCA) model.
 
@@ -136,9 +273,11 @@ def triplot(
         Column of ``meta`` (numeric) that sizes the points.
     Y : DataFrame, optional
         Expression, genes x samples, centered as it was for the fit. Needed for ``tfs``.
-    tfs : list of str or int, optional
-        Genes (rows of ``Y``) to draw as blue arrows on every panel, or a number n: the n genes
-        with the longest arrow on each panel.
+    tfs : list of str, int or True, optional
+        Genes (rows of ``Y``) to draw as blue arrows on every panel; a number n: the n genes
+        with the longest arrow on each panel; or ``True``: on each panel, the genes of ``Y``
+        named like the red arrows drawn there (the features with the longest arrows in ``A``).
+        Names missing from ``Y`` get no blue arrow. ``False`` is the same as ``None``.
     n_features : int, default 10
         Red arrows per panel (the features with the longest arrows); 0 for none.
     palette : str or dict, optional
@@ -151,6 +290,13 @@ def triplot(
     components : sequence of (int, int), default ((1, 2),)
         The panels, as pairs of component numbers counted from 1: ``((1, 2),)`` is one panel,
         ``((1, 2), (2, 3))`` two.
+    motifs : dict, optional
+        Sequence logos for the ends of the axes: ``{"PC_1_pos": matrix, "PC_1_neg": matrix, ...}``
+        with a probability matrix (positions x 4, for A, C, G, T) per entry, as made by
+        ``generate_PWMs_from_A(..., signed=True)``. On each panel, the motif of the positive
+        side of a component sits on its axis at the right end of the x-axis (or the top of the
+        y-axis), with an arrowhead, and that of the negative side at the left end (or the
+        bottom). Components without a motif are left empty.
 
     Returns
     -------
@@ -187,6 +333,8 @@ def triplot(
     if not len(components):
         raise ValueError("components must name at least one panel.")
 
+    found = _check_motifs(motifs, len(pct)) if motifs is not None else {}
+
     missing = B.columns.difference(meta.index)
     if len(missing):
         raise ValueError(
@@ -205,11 +353,17 @@ def triplot(
     if not 0 < size_range[0] <= size_range[1]:
         raise ValueError(f"size_range must be (smallest, largest) areas above 0, got {size_range}.")
 
+    # tfs=True: blue arrows for the genes of Y named like the red arrows of each panel.
+    # (bool is a subclass of int, so it has to be told apart before the number case.)
+    follow = isinstance(tfs, (bool, np.bool_)) and bool(tfs)
+    if isinstance(tfs, (bool, np.bool_)):
+        tfs = True if follow else None
+
     n_tfs: int | None = None
     if tfs is not None:
         if isinstance(tfs, str):
             raise TypeError(
-                f"tfs must be a list of gene names or a number, not the string {tfs!r}."
+                f"tfs must be a list of gene names, a number or True, not the string {tfs!r}."
             )
         if Y is None:
             raise ValueError("tfs needs Y (the blue arrows are Y @ B.T)")
@@ -220,7 +374,18 @@ def triplot(
                 f"{len(lacking)} samples of B are not columns of Y, for example "
                 f"{_examples(list(lacking))}."
             )
-        if isinstance(tfs, (int, np.integer)):
+        if follow:
+            if n_features == 0:
+                raise ValueError(
+                    "tfs=True draws the genes named like the red arrows, but n_features=0 draws none."
+                )
+            wanted = set(A.index[(A.to_numpy(float) != 0).any(axis=1)])
+            rows = [gene for gene in Y.index if gene in wanted]
+            if not rows:
+                raise ValueError(
+                    "tfs=True: no feature of A (with a non-zero weight) is in the index of Y."
+                )
+        elif isinstance(tfs, (int, np.integer)):
             n_tfs = _whole_number("tfs", tfs, 0)
             rows = list(Y.index)
         else:
@@ -231,6 +396,14 @@ def triplot(
                     f"{len(unknown)} genes of tfs are not in the index of Y, for example "
                     f"{_examples(unknown)}."
                 )
+        # .loc[...] returns every row of a repeated label: the scores would not match the names
+        repeated = pd.Index(rows).intersection(Y.index[Y.index.duplicated()])
+        if len(repeated):
+            raise ValueError(
+                f"{len(repeated)} genes have a duplicated name in the index of Y, for example "
+                f"{_examples(list(repeated))}. Make them unique first, e.g. "
+                "Y = Y[~Y.index.duplicated()]."
+            )
 
     # ---- numbers to draw
     S = B.to_numpy(float).T  # sample scores (samples x components)
@@ -247,6 +420,7 @@ def triplot(
         G = Y[B.columns].loc[rows].to_numpy(float) @ S  # genes x components
         keep = (G != 0).any(axis=1)
         G, tf_names = G[keep], np.asarray(rows)[keep]
+        tf_row = {gene: i for i, gene in enumerate(tf_names)}
 
     # ---- aesthetics: fixed level order (numeric-looking levels sort numerically)
     aes = {k: c for k, c in (("hue", color), ("style", shape), ("size", size)) if c is not None}
@@ -301,9 +475,17 @@ def triplot(
         )
 
         ref = np.abs(pts).max()
-        tips, texts = _arrows(ax, A_[:, cols], names, RED, ref, arrow_fill, n_features)
+        tips, texts, shown = _arrows(ax, A_[:, cols], names, RED, ref, arrow_fill, n_features)
         if tfs is not None:
-            tf_tips, tf_texts = _arrows(ax, G[:, cols], tf_names, BLUE, ref, arrow_fill, n_tfs)
+            if follow:  # only the genes named like the red arrows drawn on this panel
+                idx = np.array([tf_row[g] for g in shown if g in tf_row], dtype=int)
+                tf_tips, tf_texts, _ = _arrows(
+                    ax, G[idx][:, cols], tf_names[idx], BLUE, ref, arrow_fill, None
+                )
+            else:
+                tf_tips, tf_texts, _ = _arrows(
+                    ax, G[:, cols], tf_names, BLUE, ref, arrow_fill, n_tfs
+                )
             tips, texts = np.vstack([tips, tf_tips]), texts + tf_texts
 
         ax.set_aspect("equal", adjustable="datalim")
@@ -336,6 +518,7 @@ def triplot(
         for s in ax.spines.values():
             s.set_color("#bbbbbb")
             s.set_linewidth(1.2)
+        _draw_logos(ax, pair, found)
 
     # ---- legends outside, right of the last panel
     ax = axes[-1]

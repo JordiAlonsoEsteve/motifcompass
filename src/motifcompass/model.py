@@ -230,19 +230,19 @@ class SparseRDA:
         `sample_names_` (None for plain arrays), and the row names of X and Y must match.
         """
         X, Y, names = _check_inputs(X, Y)
-        
+
         # center X and Y
         # assert is np.array, so we can do inplace operations
         assert isinstance(X, np.ndarray) and isinstance(Y, np.ndarray)
         X = X - X.mean(axis=0)
         Y = Y - Y.mean(axis=0)
-        
+
         self.gene_names_, self.feature_names_in_, self.sample_names_ = names
         assert self.n_components >= 2, "n_components must be at least 2"
         assert self.n_components <= min(
             X.shape[1], Y.shape[1]
         ), "n_components must be less than or equal to min(n_features_X, n_features_Y)"
-        
+
         # assert Y is column centered,
         assert np.allclose(Y.mean(axis=0), 0), "Y must be column centered"
 
@@ -264,8 +264,12 @@ class SparseRDA:
         # construct DataFrames for A and B if the input was a DataFrame
         if self.feature_names_in_ is not None:
             self.A_ = pd.DataFrame(self.A_, index=self.feature_names_in_)
+        else:
+            self.A_ = pd.DataFrame(self.A_)
         if self.sample_names_ is not None:
             self.B_ = pd.DataFrame(self.B_, columns=self.sample_names_)
+        else:
+            self.B_ = pd.DataFrame(self.B_)
 
         return self
 
@@ -274,6 +278,9 @@ class SparseRDA:
         Returns the predicted values of Y given X.
         This is, XAB.
         The returned matrix has shape (n_genes, n_samples), like Y.
+
+        This is returned without any centering or scaling,
+        bear that in mind if you want to compare it to the original Y.
         """
         assert self.is_fitted_, "Model must be fitted before calling predict"
 
@@ -288,4 +295,4 @@ class SparseRDA:
         X = np.asarray(X, dtype=float)
         if X.ndim != 2 or X.shape[1] != self.A_.shape[0]:
             raise ValueError(f"X must have {self.A_.shape[0]} columns, got shape {X.shape}.")
-        return X @ self.A_ @ self.B_
+        return X @ self.A_.values @ self.B_.values

@@ -169,12 +169,6 @@ def test_read_meme_other_alphabet(write):
         read_meme(write("m.meme", MEME.replace("ACGT", "ACDEFGHIKLMNPQRSTVWY", 1)))
 
 
-def test_read_meme_duplicate_motif_names(write):
-    text = MEME + "\nMOTIF second\nletter-probability matrix: alength= 4 w= 1\n1 0 0 0\n"
-    with pytest.raises(ValueError, match="motif name 'second' is used twice"):
-        read_meme(write("m.meme", text))
-
-
 def test_read_meme_motif_without_a_matrix(write):
     text = MEME + "\nMOTIF lonely\nURL http://example.org\n"
     with pytest.raises(ValueError, match=r"no 'letter-probability matrix' for motif\(s\): lonely"):

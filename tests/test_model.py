@@ -135,7 +135,7 @@ def test_loadings_are_orthonormal_and_in_canonical_form(make_data):
 
     np.testing.assert_allclose(model.B_ @ model.B_.T, np.eye(3), atol=1e-10)
     assert np.all(np.diff(model.variance_explained_) <= 0), "components must be sorted"
-    for column in model.A_.T:  # the largest entry of every component is positive
+    for column in model.A_.values.T:  # the largest entry of every component is positive
         assert column[np.abs(column).argmax()] > 0
 
 
