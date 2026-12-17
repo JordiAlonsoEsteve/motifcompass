@@ -6,9 +6,9 @@
 Visualize the relationship between promoter features and gene expression samples in a PCA-way through bi/tri-plots. 
 
 ## Installation
-Requires Python $\geq$ 3.11.
+
 ```bash
-pip install motifcompass
+pip install -e ".[dev]"
 ```
 
 
@@ -140,10 +140,3 @@ the promoter. You can always provide your own gene x features matrix. Bear in mi
 display the feature arrows and their transcript counterparts (in the case of TF binding ideas for 
 constructing the promoter representation) the naming has to be coherent between the gene x samples and 
 gene x feauture matrices. This is, the feature names should be in the index of the gene x samples matrix.
-
-
-## Development
-
-```bash
-pip install -e ".[dev]"
-```
