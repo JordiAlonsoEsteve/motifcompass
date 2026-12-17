@@ -4,27 +4,26 @@ import pandas as pd
 import motifcompass as mc
 
 # ---------------------------------------------------------------- 0. metadata
-aliases = pd.read_table("data/gene_aliases_20140101")
+aliases = pd.read_table("data/gene_aliases_20250930.txt")
 # keep only unique locus_name, symbol pairs
 aliases = aliases.drop_duplicates(subset=["symbol"])
 # make a dict from locus_name to the symbol
 
 
 # ---------------------------------------------------------------- 1. Expression
-Y = pd.read_csv("data/tpm_counts.csv", index_col=0)  # row names = gene names
-Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
+Y = pd.read_csv("data/PTI_TPM.csv", index_col=0)  # row names = gene names
+Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
 meta["time"] = [name.split("_")[1] for name in Y.columns]
 
 # ---------------------------------------------------- 2. Promoter representation
-# Pick ONE of the three. Each gives a table: genes x features.
-promoters = mc.read_fasta("data/gene_sequences.fa")  # the FASTA IDs are the gene names
+promoters = mc.read_fasta("data/promoters.fa")  # the FASTA IDs are the gene names
 promoters.index = promoters.index.str.split("::").str[0]  # Remove the coordinates that
 # might come with the fasta file.
 
 X = mc.PWMRepresentation(
-    "data/jaspar_athaliana_cleaned.meme", pooling="max", both_strands=True, n_jobs=20
+    "data/jaspar_athaliana_cleaned.meme", pooling="max", both_strands=True, n_jobs=-1
 ).fit_transform(promoters)
 
 aliases_dict = {

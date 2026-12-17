@@ -410,7 +410,7 @@ def _score_motif(
 class PWMRepresentation(BaseEstimator):
     """How strongly each promoter matches each motif: a genes x motifs table.
 
-    Each motif is a position weight matrix (PWM) from a MEME file. A window of the promoter
+    Each motif is a position weight matrix (PWM or PPM) from a MEME file. A window of the promoter
     gets a score: the log2 of how much more likely the motif is to produce that window than
     the background is. The promoter's score for the motif combines its windows (``pooling``).
     The scores are then made comparable between motifs: a score below 0 (the motif matches

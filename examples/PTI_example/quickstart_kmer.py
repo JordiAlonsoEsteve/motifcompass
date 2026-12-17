@@ -6,20 +6,19 @@ import pandas as pd
 import motifcompass as mc
 
 # ---------------------------------------------------------------- 1. Expression
-Y = pd.read_csv("data/tpm_counts.csv", index_col=0)  # row names = gene names
-Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
+Y = pd.read_csv("data/PTI_TPM.csv", index_col=0)  # row names = gene names
+Y.columns = Y.columns.str.replace("PTI", "", regex=False)
 
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
 meta["time"] = [name.split("_")[1] for name in Y.columns]
 
 # ---------------------------------------------------- 2. Promoter representation
-# Pick ONE of the three. Each gives a table: genes x features.
-promoters = mc.read_fasta("data/gene_sequences.fa")  # the FASTA IDs are the gene names
+promoters = mc.read_fasta("data/promoters.fa")  # the FASTA IDs are the gene names
 promoters.index = promoters.index.str.split("::").str[0]  # Remove the coordinates that
 # might come with the fasta file.
 
-# (a) k-mer counts: the default, always possible
+# k-mer counts: the default, always possible
 # this is also the most general case, allowing for `de novo` motif discovery.
 X = mc.KmerRepresentation(k=6, canonical=True, min_similarity=None).fit_transform(promoters)
 X, Y = mc.match_genes(X, Y)
@@ -30,7 +29,7 @@ model_cv = mc.SparseRDA_CV(
     alpha=(0.01, 10),  # penalty strength, searched on a log scale
     n_components=(2, 10),
     l1_ratio=(0.1, 0.9),  # 0 = ridge only, 1 = lasso only
-    n_trials=10,
+    n_trials=20,
     tol=1e-4,
     n_splits=3,
     random_state=1,

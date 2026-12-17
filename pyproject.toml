@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "motifcompass"
-version = "0.1.0"
+version = "1.0.0"
 description = "Visualize gene regulatory patterns in your gene expression datasets through promoter-based triplots"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,7 +19,8 @@ dependencies = [
     "seaborn>=0.13", 
     "adjustText>=1.1",
     "biopython>=1.88",
-    "patsy>=1.0.3"
+    "patsy>=1.0.3",
+    "pyfaidx>=0.9.4"
 ]
 
 [project.optional-dependencies]
