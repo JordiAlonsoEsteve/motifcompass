@@ -84,13 +84,13 @@ def make_demo(
         raise ValueError("motifs must contain exactly two entries")
     if len({len(m) for m in motifs.values()}) != 1:
         raise ValueError("planted motifs must have equal length")
-    n_per = int(round(frac_with_motif * n_genes))
+    n_per = round(frac_with_motif * n_genes)
     if 2 * n_per > n_genes:
         raise ValueError("frac_with_motif is too large: groups would overlap")
 
     rng = np.random.default_rng(seed)
     genes = [f"GENE{i:04d}" for i in range(1, n_genes + 1)]
-    (name_a, cons_a), (name_b, cons_b) = motifs.items()
+    (name_a, cons_a), (name_b, _cons_b) = motifs.items()
 
     # ---------------------------------------------------------------- promoters
     codes = rng.integers(0, 4, size=(n_genes, promoter_length))

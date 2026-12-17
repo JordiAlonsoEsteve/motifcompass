@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import re
 import sys
+import tempfile
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal, Mapping, Optional
-from pyfaidx import Fasta
+from typing import Literal
+
 import numpy as np
 import pandas as pd
-import gzip
-import tempfile
+from pyfaidx import Fasta
 
 _BED_COLS = ["chrom", "start", "end", "gene", "score", "strand"]
 # reverse-complement table, IUPAC aware, case preserving
@@ -24,7 +26,7 @@ def chrom_lengths(genome: str | Path) -> dict[str, int]:
     """{sequence name: length} from the genome FASTA (creates a .fai index next to it)."""
     fa = Fasta(str(genome))
     try:
-        return {name: len(fa[name]) for name in fa.keys()}
+        return {name: len(fa[name]) for name in fa}
     finally:
         fa.close()
 
@@ -107,7 +109,7 @@ def _tss_regions(genes: pd.DataFrame, upstream: int, downstream: int) -> pd.Data
 
 
 def _gtg_regions(
-    genes: pd.DataFrame, flank: int, max_span: int, lengths: Optional[Mapping[str, int]]
+    genes: pd.DataFrame, flank: int, max_span: int, lengths: Mapping[str, int] | None
 ) -> pd.DataFrame:
     """
     Each gene is stretched left to the end of everything before it and right to the start of the
@@ -147,11 +149,11 @@ def make_regions_bed(
     out_bed: str | Path,
     mode: Literal["TSS", "GtG"] = "TSS",
     *,
-    upstream: Optional[int] = None,
-    downstream: Optional[int] = None,
+    upstream: int | None = None,
+    downstream: int | None = None,
     flank: int = 500,
     max_span: int = 3000,
-    genome: Optional[str | Path] = None,
+    genome: str | Path | None = None,
     feature: str = "gene",
     id_attr: str = "ID",
 ) -> pd.DataFrame:
@@ -289,8 +291,8 @@ def gff_to_fasta(
     out_fasta: str | Path,
     mode: Literal["TSS", "GtG"] = "TSS",
     *,
-    upstream: Optional[int] = None,
-    downstream: Optional[int] = None,
+    upstream: int | None = None,
+    downstream: int | None = None,
     flank: int = 500,
     max_span: int = 3000,
     feature: str = "gene",
@@ -426,7 +428,7 @@ def _count_records(fasta: Path) -> int:
         return sum(1 for line in fh if line.startswith(">"))
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -438,15 +440,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         warnings.warn("--upstream/--downstream are ignored in GtG mode.")
         upstream = downstream = None
 
-    common = dict(
-        mode=args.mode,
-        upstream=upstream,
-        downstream=downstream,
-        flank=args.flank,
-        max_span=args.max_span,
-        feature=args.feature,
-        id_attr=args.id_attr,
-    )
+    common = {
+        "mode": args.mode,
+        "upstream": upstream,
+        "downstream": downstream,
+        "flank": args.flank,
+        "max_span": args.max_span,
+        "feature": args.feature,
+        "id_attr": args.id_attr,
+    }
     use_strand = not args.no_reverse_complement
     uppercase = not args.keep_softmask
 
