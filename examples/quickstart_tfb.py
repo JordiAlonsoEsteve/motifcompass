@@ -4,7 +4,6 @@ import pandas as pd
 import motifcompass as mc
 
 # ---------------------------------------------------------------- 0. metadata
-TF_list = pd.read_table("data/Ath_TF_list.txt")["Gene_ID"].values.tolist()
 aliases = pd.read_table("data/gene_aliases_20140101")
 # keep only unique locus_name, symbol pairs
 aliases = aliases.drop_duplicates(subset=["symbol"])

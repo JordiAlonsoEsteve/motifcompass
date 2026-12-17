@@ -1,12 +1,8 @@
 # MotifCompass
 
-TODO
-
-## Install
-
 ## Try it
 
-TODO (Perhaps with publically available data )
+TODO
 
 ## Use your own data
 
