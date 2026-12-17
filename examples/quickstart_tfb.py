@@ -1,13 +1,3 @@
-"""Quickstart: which promoter features go with which expression patterns?
-
-This is the TARGET API: it will not run until the package provides these names.
-
-Every step hands on a table whose rows are named genes, and the names are checked:
-    promoters  one sequence per gene
-    X          genes x features   (promoter representation)
-    Y          genes x samples    (expression)
-"""
-
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -27,7 +17,7 @@ Y = pd.read_csv("data/PTI_log2FC.csv", index_col=0)  # row names = gene names
 # map the names to symbols, if possible
 # drop PTI_ from the columns
 Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
-#Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
+# Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
 meta["time"] = [name.split("_")[1] for name in Y.columns]
@@ -40,12 +30,14 @@ promoters.index = promoters.index.str.split("::").str[0]  # Remove the coordinat
 
 # (a) k-mer counts: the default, always possible
 # this is also the most general case, allowing for `de novo` motif discovery.
-#X = mc.KmerRepresentation(k=6, canonical=True, min_similarity=None).fit_transform(promoters)
+# X = mc.KmerRepresentation(k=6, canonical=True, min_similarity=None).fit_transform(promoters)
 
 # (b) PWM activation, from the motifs in a MEME file. Sequence you mask with N has activation 0.
 X = mc.PWMRepresentation(
-   "data/jaspar_athaliana_cleaned.meme", pooling="max", both_strands=True, n_jobs=20
-).fit_transform(promoters)  # pooling="max" scores only the best window of each promoter
+    "data/jaspar_athaliana_cleaned.meme", pooling="max", both_strands=True, n_jobs=20
+).fit_transform(
+    promoters
+)  # pooling="max" scores only the best window of each promoter
 
 # (c) your own representation (DAP-seq, ChIP-seq, embeddings, ...): a CSV, genes x features
 # X = pd.read_csv("my_features.csv", index_col=0)  # row names = gene names
@@ -57,10 +49,8 @@ X = mc.PWMRepresentation(
 
 
 aliases_dict = {
-    loc: sym
-    for loc, sym in zip(aliases["locus_name"], aliases["symbol"])
-    if sym in X.columns 
-} # this deals with the fact of repeated entries and makes sure that we use all the ones that
+    loc: sym for loc, sym in zip(aliases["locus_name"], aliases["symbol"]) if sym in X.columns
+}  # this deals with the fact of repeated entries and makes sure that we use all the ones that
 # we can actually find. The issue is that locus_name to symbol is one to many but
 # the PWM in JASPAR will use A particular name.
 
@@ -69,7 +59,7 @@ X.index = X.index.map(lambda x: aliases_dict.get(x, x))  # if not found, keep th
 # make them unique (keep the first occurrence)
 Y = Y[~Y.index.duplicated(keep="first")]
 X = X[~X.index.duplicated(keep="first")]
-print(X.shape, Y.shape)  # genes x features, genes x samples
+# print(X.shape, Y.shape)  # genes x features, genes x samples
 X, Y = mc.match_genes(X, Y)
 
 # ----------------------------------------------------------------------- 3. Fit
@@ -85,27 +75,10 @@ model_cv = mc.SparseRDA_CV(
     max_iter=10,
     standardize_x=False,
     storage_dir="results/search",  # optional: saves the search, so it can be continued
+    study_name="tfb",  # optional: name of the study, so it can be continued
 )
 model_cv.fit(X, Y)
 
-
-# For k-mers, let's generate a .meme file for each signed component
-#pwms = mc.generate_PWMs_from_A(model_cv.best_estimator_.A_, ic_threshold=10, threshold_increase=0.75,
-#                                signed=True)
-#mc.write_meme(pwms, "results/motifs.meme")  # saves the motifs in MEME format
-#cmd = [
-#        "tomtom",
-#        "-oc",
-#        "results",
-#        "-thresh",
-#        "0.05",
-#        "results/motifs.meme",
-#        "data/jaspar_athaliana.meme",
-#        "-verbosity",
-#        "2",
-#    ]
-#import subprocess
-#subprocess.run(cmd, check=True)
 # Fixed settings instead (fast, no search):
 # column center X and Y
 # model = mc.SparseRDA(n_components=2, alpha=0.01, l1_ratio=0.5).fit(X, Y)
@@ -124,8 +97,9 @@ fig, axes = triplot = mc.triplot(
     size="time",
     Y=Y,
     tfs=True,
-    #motifs=pwms,
-    components = ((1, 2), ),
+    components=((1, 2),),
 )
-plt.savefig("results/triplot.pdf", bbox_inches="tight")
+plt.savefig("results/triplot_tfb.pdf", bbox_inches="tight")
 plt.show()
+
+# ------------------------------------------------------------------- 5. ASCA

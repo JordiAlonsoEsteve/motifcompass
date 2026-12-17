@@ -20,10 +20,8 @@ pytest
 ruff check .
 ```
 TODO:
-    [ ] Start the repository for the experiments
-    [ ] Split the quickstart in the two example representations
-    [ ] ASCA part
-        [ ] Probably going to have to rewrite the math of this to a anova type 3 style.
+    [x] Split the quickstart in the two example representations
+    [x] ASCA part
     [x] Motif inference part
     [x] Improve visualizations
     [x] Help with the namings (like make it easy that it is less awkward)

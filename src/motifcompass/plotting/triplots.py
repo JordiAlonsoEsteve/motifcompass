@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import warnings
 from collections.abc import Mapping, Sequence
 
 import matplotlib.patheffects as pe
@@ -12,6 +13,8 @@ import pandas as pd
 import seaborn as sns
 from adjustText import adjust_text
 from matplotlib.axes import Axes
+from matplotlib.collections import LineCollection
+from matplotlib.colors import to_rgba_array
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.transforms import Bbox
@@ -19,7 +22,7 @@ from numpy.typing import ArrayLike
 
 from motifcompass.plotting.logos import _probabilities, logo
 
-__all__ = ["triplot"]
+__all__ = ["triplot", "project_samples"]
 
 RED, BLUE = "#A93226", "#1F5FA8"
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*", "<", ">"]
@@ -230,6 +233,19 @@ def _arrows(
     return tips, texts, np.asarray(labels)[top]
 
 
+def project_samples(X: ArrayLike | None, A: ArrayLike, Y: ArrayLike) -> np.ndarray:
+    """Scores of the samples (columns of ``Y``) on the components of a fitted model.
+
+    Least-squares regression of every sample's expression on the gene scores ``Z = X @ A``
+    of the components, ``B_Y = (Z'Z)^-1 Z'Y`` (components x samples). ``X`` and ``Y`` must be
+    prepared exactly as for the fit, genes in the same order. With ``X=None`` the features are
+    the rows of ``Y`` themselves (plain PCA: ``Z = A``).
+    """
+    A = np.asarray(A, float)
+    Z = A if X is None else np.asarray(X, float) @ A
+    return np.linalg.lstsq(Z, np.asarray(Y, float), rcond=None)[0]
+
+
 def triplot(
     A: pd.DataFrame,
     B: pd.DataFrame,
@@ -247,6 +263,11 @@ def triplot(
     arrow_fill: float = 0.65,
     components: Sequence[tuple[int, int]] = ((1, 2),),
     motifs: Mapping[str, ArrayLike] | None = None,
+    residuals: pd.DataFrame | None = None,
+    X: pd.DataFrame | None = None,
+    group_by: str | Sequence[str] | None = None,
+    spider: bool = True,
+    trajectory: str | None = None,
 ) -> tuple[Figure, np.ndarray]:
     """Biplot, or with ``tfs`` a triplot, of a fitted sparse RDA (or PCA) model.
 
@@ -272,7 +293,11 @@ def triplot(
     size : str, optional
         Column of ``meta`` (numeric) that sizes the points.
     Y : DataFrame, optional
-        Expression, genes x samples, centered as it was for the fit. Needed for ``tfs``.
+        Expression, genes x samples, centered as it was for the fit (for ``select_terms``, its
+        first output). Needed for ``tfs`` and for ``residuals``. ``SparseRDA`` makes ``B`` from
+        ``G = Y'Z`` as ``B' = G (G'G)^(-1/2)`` (orthonormal rows); that same map is applied to
+        the residuals, so ``Y`` must be the matrix the model was fitted on. A warning is raised
+        if ``B`` is not what this gives for (``X``, ``A``, ``Y``).
     tfs : list of str, int or True, optional
         Genes (rows of ``Y``) to draw as blue arrows on every panel; a number n: the n genes
         with the longest arrow on each panel; or ``True``: on each panel, the genes of ``Y``
@@ -297,6 +322,27 @@ def triplot(
         side of a component sits on its axis at the right end of the x-axis (or the top of the
         y-axis), with an arrowhead, and that of the negative side at the left end (or the
         bottom). Components without a motif are left empty.
+    residuals : DataFrame, optional
+        Residuals to show as a spider, genes x samples, e.g. the second output of
+        ``select_terms``. Each sample is then drawn twice: the fitted point (its score in
+        ``B``) and a small dim point at fitted + residual, joined by a thin line. The residual's
+        scores are ``E'Z W``, with ``Z = X @ A`` and the map ``W`` that the model applies to get ``B``
+        (see ``Y``).
+    X : DataFrame, optional
+        The feature matrix the model was fitted with, genes x features (columns = the index of
+        ``A``). Only used to project the dim points. Its columns are centred over the genes here,
+        as the model does; if the model also rescaled ``X`` (e.g. ``standardize_x=True``), pass
+        the rescaled matrix.
+    group_by : str or list of str, optional
+        Columns of ``meta`` (a list, or ``"treatment:time"``) that define groups of samples.
+        Each group is drawn as one large marker at the mean of its samples' scores, with the
+        samples as small dim points joined to it. ``color``, ``shape`` and ``size`` must be
+        constant within a group. Without ``group_by`` every sample is its own group.
+    spider : bool, default True
+        Draw the thin lines from the dim points to their group marker.
+    trajectory : str, optional
+        One of the ``group_by`` columns (e.g. ``"time"``). Group markers that share all the
+        other ``group_by`` values are joined in the order of this column, with an arrowhead.
 
     Returns
     -------
@@ -308,6 +354,13 @@ def triplot(
     --------
     >>> fig, axes = mc.triplot(A, B, meta, variance_explained, color="treatment")
     >>> fig.savefig("triplot.pdf")
+
+    Residuals around a treatment-only fit, as a spider per treatment:
+
+    >>> Y_fit, resid = mc.select_terms(Y, meta, "treatment")
+    >>> # ... fit the model on (X, Y_fit) ...
+    >>> fig, axes = mc.triplot(A, B, meta, ve, color="treatment",
+    ...                        X=X, residuals=resid, group_by="treatment")
     """
     # ---- check what came in
     A = _frame("A", A, "features x components")
@@ -334,6 +387,29 @@ def triplot(
         raise ValueError("components must name at least one panel.")
 
     found = _check_motifs(motifs, len(pct)) if motifs is not None else {}
+
+    if isinstance(group_by, str):
+        group_by = group_by.split(":")
+    group_by = list(group_by) if group_by is not None else None
+    if group_by is not None:
+        absent = [c for c in group_by if c not in meta.columns]
+        if absent:
+            raise ValueError(
+                f"group_by columns {absent} are not columns of meta. "
+                f"Columns: {_examples(list(meta.columns), 8)}."
+            )
+    if trajectory is not None and (group_by is None or trajectory not in group_by):
+        raise ValueError("trajectory must be one of the group_by columns.")
+    if (residuals is None) != (X is None):
+        raise ValueError(
+            "residuals and X go together: the residuals are projected on the components "
+            "through the gene scores X @ A."
+        )
+    if residuals is not None and Y is None:
+        raise ValueError(
+            "residuals needs Y (the fitted expression the model was fitted on, e.g. the first "
+            "output of select_terms): Y gives the map the model uses to make B (B' = Y'Z (Z'Y Y'Z)^(-1/2)), which is applied to the residuals."
+        )
 
     missing = B.columns.difference(meta.index)
     if len(missing):
@@ -409,6 +485,67 @@ def triplot(
     S = B.to_numpy(float).T  # sample scores (samples x components)
     meta = meta.loc[B.columns].copy()
 
+    # residual scores, mapped like B
+    R = None
+    if residuals is not None:
+        residuals = _frame("residuals", residuals, "genes x samples")
+        X = _frame("X", X, "genes x features")
+        lacking = B.columns.difference(residuals.columns)
+        if len(lacking):
+            raise ValueError(
+                f"{len(lacking)} samples of B are not columns of residuals, for example "
+                f"{_examples(list(lacking))}."
+            )
+        lacking = A.index.difference(X.columns)
+        if len(lacking):
+            raise ValueError(
+                f"{len(lacking)} features of A are not columns of X, for example "
+                f"{_examples(list(lacking))}."
+            )
+        if not (X.index.is_unique and residuals.index.is_unique):
+            raise ValueError("X and residuals need unique gene names in their index.")
+        Yf = _frame("Y", Y, "genes x samples")
+        lacking = B.columns.difference(Yf.columns)
+        if len(lacking):
+            raise ValueError(
+                f"{len(lacking)} samples of B are not columns of Y, for example "
+                f"{_examples(list(lacking))}."
+            )
+        if not Yf.index.is_unique:
+            raise ValueError("Y needs unique gene names in its index.")
+        genes = residuals.index[residuals.index.isin(X.index) & residuals.index.isin(Yf.index)]
+        if not len(genes):
+            raise ValueError("residuals, X and Y have no gene in common.")
+        if len(genes) < len(residuals.index):
+            warnings.warn(
+                f"{len(residuals.index) - len(genes)} genes of residuals are not in X and Y "
+                "and are ignored for the projection."
+            )
+        Z = X.loc[genes, A.index].to_numpy(float) @ A.to_numpy(float)
+        Z = Z - Z.mean(axis=0, keepdims=True)  # the model centres X over genes; so must this
+        E = residuals.loc[genes, B.columns].to_numpy(float)
+        F = Yf.loc[genes, B.columns].to_numpy(float)
+        if not (np.isfinite(Z).all() and np.isfinite(E).all() and np.isfinite(F).all()):
+            raise ValueError("X @ A, Y and residuals must be finite.")
+        # SparseRDA gets B from the polar factor of G = Y'Z: B' = G (G'G)^(-1/2). Apply the same
+        # linear map W = (G'G)^(-1/2) to the residuals, so that fit + residual lands where the
+        # model would have put it: dots - B = E'Z W.
+        G = F.T @ Z  # samples x components
+        _, sv, Vt = np.linalg.svd(G, full_matrices=False)
+        ok = sv > 1e-8 * max(sv.max(), 1e-300)
+        W = Vt[ok].T @ np.diag(1 / sv[ok]) @ Vt[ok]
+        # B is only determined where G has rank: compare on that subspace
+        keep_dirs = Vt[ok].T @ Vt[ok]
+        gap = np.linalg.norm(G @ W - S @ keep_dirs) / max(np.linalg.norm(S @ keep_dirs), 1e-300)
+        if gap > 1e-3:
+            warnings.warn(
+                f"B is not the Procrustes solution for (X, A, Y) (relative difference {gap:.2g}): "
+                "X or Y are not what the model was fitted on (centring, scaling such as "
+                "standardize_x, genes, or the term of select_terms). The residual dots may be "
+                "on the wrong scale."
+            )
+        R = E.T @ Z @ W  # samples x components
+
     # red arrows: features of A, without all-zero rows (sparse models)
     A_ = A.to_numpy(float)
     keep = (A_ != 0).any(axis=1)
@@ -439,9 +576,97 @@ def triplot(
             raise ValueError(f"size={size!r} must be a numeric column of meta.") from error
     if color is not None and palette is None:
         palette = "Set2" if meta[color].nunique() <= 8 else "tab20"
-    extra: dict = {"palette": palette} if color is not None else {"color": "#4C72B0"}
-    extra |= {"markers": MARKERS[: len(meta[shape].cat.categories)]} if shape is not None else {}
-    extra |= {"sizes": size_range} if size is not None else {"s": np.mean(size_range)}
+    grouped = group_by is not None or R is not None  # group markers and / or residual spider
+    if grouped and color is not None and not isinstance(palette, dict):
+        # one colour per level, shared by the markers, dim points and lines of every group
+        levels = list(meta[color].cat.categories)
+        palette = dict(zip(levels, sns.color_palette(palette, len(levels))))
+
+    def style(scale: float = 1.0) -> dict:
+        out: dict = {"palette": palette} if color is not None else {"color": "#4C72B0"}
+        if shape is not None:
+            out["markers"] = MARKERS[: len(meta[shape].cat.categories)]
+        if size is not None:
+            out["sizes"] = (size_range[0] * scale, size_range[1] * scale)
+        else:
+            out["s"] = np.mean(size_range) * scale
+        return out
+
+    extra = style()
+
+    if grouped:
+        P = S + R if R is not None else S  # the dim points: fit + residual, samples x components
+        if group_by is None:
+            gid = np.arange(len(S))  # every sample is its own group
+        else:
+            gid, _ = pd.factorize(meta[group_by].astype(str).agg("|".join, axis=1))
+        n_groups = int(gid.max()) + 1
+        members = [np.flatnonzero(gid == g) for g in range(n_groups)]
+        first = np.array([m[0] for m in members])
+        centroids = np.array([S[m].mean(axis=0) for m in members])  # groups x components
+        gmeta = meta.iloc[first]
+        for column in (color, shape, size):
+            if column is not None and group_by is not None:
+                values = meta[column].astype(str).to_numpy()
+                if any(len(set(values[m])) > 1 for m in members):
+                    raise ValueError(
+                        f"{column!r} is not constant within the groups of group_by={group_by}: "
+                        f"add it to group_by, or colour/shape/size by a column that is."
+                    )
+        if color is not None:
+            sample_colors = [palette[v] for v in meta[color]]
+        else:
+            sample_colors = ["#4C72B0"] * len(meta)
+        group_colors = [sample_colors[i] for i in first]
+        paths = []  # groups to join, in the order of the trajectory column
+        if trajectory is not None:
+            rank = {str(v): i for i, v in enumerate(_levels(meta[trajectory]))}
+            other = [c for c in group_by if c != trajectory]
+            keys = (
+                gmeta[other].astype(str).agg("|".join, axis=1).to_numpy()
+                if other
+                else np.array([""] * n_groups)
+            )
+            for key in pd.unique(keys):
+                chain = [g for g in range(n_groups) if keys[g] == key]
+                chain.sort(key=lambda g: rank[str(gmeta[trajectory].iloc[g])])
+                if len(chain) > 1:
+                    paths.append(chain)
+        big = 2.0 if group_by is not None else 1.0  # group markers are larger than samples
+
+    def draw_groups(ax: Axes, cols: list[int]) -> np.ndarray:
+        """Spider lines, dim points, trajectories and group markers; returns all the points."""
+        cen, dots = centroids[:, cols], P[:, cols]
+        if spider:
+            segments = [[dots[i], cen[gid[i]]] for i in range(len(dots))]
+            ax.add_collection(
+                LineCollection(
+                    segments,
+                    colors=to_rgba_array(sample_colors, 0.35),
+                    linewidths=0.7,
+                    zorder=1.5,
+                )
+            )
+        sns.scatterplot(
+            data=meta.assign(x=dots[:, 0], y=dots[:, 1]), x="x", y="y", ax=ax, legend=False,
+            alpha=0.4, linewidth=0, zorder=1.8, **aes, **style(0.5),
+        )  # fmt: skip
+        for chain in paths:
+            ax.plot(cen[chain, 0], cen[chain, 1], color=group_colors[chain[0]], lw=1.4,
+                    alpha=0.7, zorder=2.2)  # fmt: skip
+            ax.annotate(
+                "", xy=cen[chain[-1]], xytext=cen[chain[-2]], zorder=2.2,
+                arrowprops={"arrowstyle": "-|>", "color": group_colors[chain[0]], "lw": 1.4,
+                            "alpha": 0.9, "shrinkA": 0, "shrinkB": 0, "mutation_scale": 12},
+            )  # fmt: skip
+        marker_edge = {"edgecolor": "#333333", "linewidth": 1.2} if big > 1 else {
+            "edgecolor": "white", "linewidth": 0.8}  # fmt: skip
+        sns.scatterplot(
+            data=gmeta.assign(x=cen[:, 0], y=cen[:, 1]), x="x", y="y", ax=ax,
+            legend="auto" if ax is axes[-1] else False, alpha=0.9, zorder=2.5,
+            **marker_edge, **aes, **style(big),
+        )  # fmt: skip
+        return np.vstack([cen, dots])
 
     # ---- panels
     fig, axes = plt.subplots(
@@ -456,23 +681,26 @@ def triplot(
 
     for ax, pair in zip(axes, components):
         cols = [c - 1 for c in pair]
-        pts = S[:, cols]
         ax.grid(color="#f0f0f0", linestyle="--", linewidth=1, zorder=0)
         ax.axhline(0, color="#d0d0d0", lw=1.2, zorder=1)
         ax.axvline(0, color="#d0d0d0", lw=1.2, zorder=1)
-        sns.scatterplot(
-            data=meta.assign(x=pts[:, 0], y=pts[:, 1]),
-            x="x",
-            y="y",
-            ax=ax,
-            legend="auto" if ax is axes[-1] else False,
-            alpha=0.85,
-            edgecolor="white",
-            linewidth=0.8,
-            zorder=2,
-            **aes,
-            **extra,
-        )
+        if grouped:
+            pts = draw_groups(ax, cols)
+        else:
+            pts = S[:, cols]
+            sns.scatterplot(
+                data=meta.assign(x=pts[:, 0], y=pts[:, 1]),
+                x="x",
+                y="y",
+                ax=ax,
+                legend="auto" if ax is axes[-1] else False,
+                alpha=0.85,
+                edgecolor="white",
+                linewidth=0.8,
+                zorder=2,
+                **aes,
+                **extra,
+            )
 
         ref = np.abs(pts).max()
         tips, texts, shown = _arrows(ax, A_[:, cols], names, RED, ref, arrow_fill, n_features)

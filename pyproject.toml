@@ -18,7 +18,8 @@ dependencies = [
     "tqdm>=4.65",
     "seaborn>=0.13", 
     "adjustText>=1.1",
-    "biopython>=1.88"
+    "biopython>=1.88",
+    "patsy>=1.0.3"
 ]
 
 [project.optional-dependencies]

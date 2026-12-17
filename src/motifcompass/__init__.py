@@ -8,6 +8,7 @@ except PackageNotFoundError:  # running from source without installing
     __version__ = "0.0.0+unknown"
 
 
+from motifcompass.design import select_terms
 from motifcompass.io import match_genes, read_fasta, read_meme, write_meme
 from motifcompass.model import SparseRDA
 from motifcompass.motif_discovery import generate_PWMs_from_A
@@ -24,6 +25,7 @@ __all__ = [
     "match_genes",
     "read_fasta",
     "read_meme",
+    "select_terms",
     "triplot",
     "write_meme",
 ]

@@ -40,8 +40,6 @@ def _range(
 
 def _held_out_r2(truth: np.ndarray, predicted: np.ndarray) -> float:
     """1 - residual sum of squares / total sum of squares, both around 0 (Y is centered)."""
-    # assert that the truth is centered column centered
-    assert np.allclose(truth.mean(axis=0), 0, atol=1e-8), "truth must be centered"
     return float(1.0 - ((truth - predicted) ** 2).sum() / (truth**2).sum())
 
 

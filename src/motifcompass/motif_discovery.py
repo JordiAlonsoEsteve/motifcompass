@@ -150,15 +150,17 @@ def _get_alingment(kmer_list, weights, treshold_increase=0.25):
 
 
 def generate_PWMs_from_A(
-    A_motif:pd.DataFrame, ic_threshold=10, signed=False, threshold_increase=0.25
+    A_motif: pd.DataFrame, ic_threshold=10, signed=False, threshold_increase=0.25
 ) -> dict:
     """
     Transforms the A_motif matrix into a dictionary of PWMs for each PC.
     """
     # Assert is a dataframe with non empty index otherwise raise an error
     if not isinstance(A_motif, pd.DataFrame) or A_motif.empty:
-        raise ValueError("A_motif must be a non-empty pandas DataFrame, with " \
-        "rows as k-mers (indexed) and columns as PCs.")
+        raise ValueError(
+            "A_motif must be a non-empty pandas DataFrame, with "
+            "rows as k-mers (indexed) and columns as PCs."
+        )
     kmers = list(A_motif.index)
     A_values = A_motif.values
     pwms = {}
