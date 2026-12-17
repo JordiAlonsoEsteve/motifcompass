@@ -17,7 +17,7 @@ aliases = aliases.drop_duplicates(subset=["symbol"])
 Y = pd.read_csv("data/tpm_counts.csv", index_col=0)  # row names = gene names
 # map the names to symbols, if possible
 # drop PTI_ from the columns
-#Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
+# Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
 Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
@@ -119,7 +119,6 @@ fig, axes = triplot = mc.triplot(
     components=((1, 2),),
 )
 plt.savefig("results/triplot_kmer.pdf", bbox_inches="tight")
-
 
 
 # ------------------------------------------------------------------- 5. Removing factors

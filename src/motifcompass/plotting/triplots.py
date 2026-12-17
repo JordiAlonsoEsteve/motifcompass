@@ -22,7 +22,7 @@ from numpy.typing import ArrayLike
 
 from motifcompass.plotting.logos import _probabilities, logo
 
-__all__ = ["triplot", "project_samples"]
+__all__ = ["project_samples", "triplot"]
 
 RED, BLUE = "#A93226", "#1F5FA8"
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*", "<", ">"]
