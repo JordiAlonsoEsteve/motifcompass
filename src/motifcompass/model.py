@@ -126,42 +126,45 @@ def _solve(Y, X, n_components, alpha, l1_ratio, max_iter, tol, verbose) -> tuple
     if verbose:
         print("Starting warm start for B...")
     B = _rda_warm_start(Y, X, n_components)
-    # Precompute Gram matrix for lasso
-    gram_matrix = X.T @ X
-    for iteration in range(max_iter):
-        # A given B
-        # assert that the n_comp is smaller than the number of features!!
-        assert (
-            B.shape[0] <= B.shape[1]
-        ), "Number of components must be less than or equal to the number of features"
-        A = _lasso(Y @ B.T, X, gram_matrix, alpha, l1_ratio, tol)
-        # B given A
-        B = _procustres(Y, X, A)
+    if alpha > 0:
+        # Precompute Gram matrix for lasso
+        gram_matrix = X.T @ X
+        for iteration in range(max_iter):
+            # A given B
+            # assert that the n_comp is smaller than the number of features!!
+            assert (
+                B.shape[0] <= B.shape[1]
+            ), "Number of components must be less than or equal to the number of features"
+            A = _lasso(Y @ B.T, X, gram_matrix, alpha, l1_ratio, tol)
+            # B given A
+            B = _procustres(Y, X, A)
 
-        # Check convergence
-        obj_values.append(_objective_function(Y, X, A, B, alpha, l1_ratio))
-        if verbose:
-            print(f"Iteration {iteration + 1}, Objective Value: {obj_values[-1]:.4f}")
-
-        if iteration > 0 and abs(obj_values[-1] - obj_values[-2]) < tol:
+            # Check convergence
+            obj_values.append(_objective_function(Y, X, A, B, alpha, l1_ratio))
             if verbose:
-                print(
-                    f"Converged after {iteration + 1} iterations. \n"
-                    f"Sparsity of A: {np.sum(A == 0) / A.size:.2%} \n"
-                    f"R^2: {_r2_score(Y, X, A, B):.4f}"
-                )
-            break
+                print(f"Iteration {iteration + 1}, Objective Value: {obj_values[-1]:.4f}")
 
-    # we finished iterations without convergence, but we still want to return the solution
-    # Let's print a warning
-    if iteration == max_iter - 1 and abs(obj_values[-1] - obj_values[-2]) >= tol:
-        warnings.warn(
-            f"Maximum iterations ({max_iter}) reached without convergence. "
-            f"Final objective value: {obj_values[-1]:.4f}, "
-            f"Change in objective: {abs(obj_values[-1] - obj_values[-2]):.10f}.",
-            UserWarning,
-            stacklevel=2,
-        )
+            if iteration > 0 and abs(obj_values[-1] - obj_values[-2]) < tol:
+                if verbose:
+                    print(
+                        f"Converged after {iteration + 1} iterations. \n"
+                        f"Sparsity of A: {np.sum(A == 0) / A.size:.2%} \n"
+                        f"R^2: {_r2_score(Y, X, A, B):.4f}"
+                    )
+                break
+        # we finished iterations without convergence, but we still want to return the solution
+        # Let's print a warning
+        if iteration == max_iter - 1 and abs(obj_values[-1] - obj_values[-2]) >= tol:
+            warnings.warn(
+                f"Maximum iterations ({max_iter}) reached without convergence. "
+                f"Final objective value: {obj_values[-1]:.4f}, "
+                f"Change in objective: {abs(obj_values[-1] - obj_values[-2]):.10f}.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+    else:
+        A = np.linalg.pinv(X) @ Y @ B.T
 
     # canonicalization of A and B
     A, B, var_explained = _canonicalize(A, B, X, Y)

@@ -12,12 +12,8 @@ aliases = aliases.drop_duplicates(subset=["symbol"])
 
 
 # ---------------------------------------------------------------- 1. Expression
-Y = pd.read_csv("data/PTI_log2FC.csv", index_col=0)  # row names = gene names
-
-# map the names to symbols, if possible
-# drop PTI_ from the columns
-Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
-# Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
+Y = pd.read_csv("data/tpm_counts.csv", index_col=0)  # row names = gene names
+Y.columns = Y.columns.str.replace("Hormone_", "", regex=False)
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
 meta["time"] = [name.split("_")[1] for name in Y.columns]
@@ -28,25 +24,9 @@ promoters = mc.read_fasta("data/gene_sequences.fa")  # the FASTA IDs are the gen
 promoters.index = promoters.index.str.split("::").str[0]  # Remove the coordinates that
 # might come with the fasta file.
 
-# (a) k-mer counts: the default, always possible
-# this is also the most general case, allowing for `de novo` motif discovery.
-# X = mc.KmerRepresentation(k=6, canonical=True, min_similarity=None).fit_transform(promoters)
-
-# (b) PWM activation, from the motifs in a MEME file. Sequence you mask with N has activation 0.
 X = mc.PWMRepresentation(
     "data/jaspar_athaliana_cleaned.meme", pooling="max", both_strands=True, n_jobs=20
-).fit_transform(
-    promoters
-)  # pooling="max" scores only the best window of each promoter
-
-# (c) your own representation (DAP-seq, ChIP-seq, embeddings, ...): a CSV, genes x features
-# X = pd.read_csv("my_features.csv", index_col=0)  # row names = gene names
-
-# Keep the genes present in both tables, in the same order; warns about what was dropped.
-# Now for the PWM case, the aliases are not unique, but
-# we only really need the ones that are on the columns of X
-# so we can filter the aliases_dict to only those that are in X.columns
-
+).fit_transform(promoters)
 
 aliases_dict = {
     loc: sym for loc, sym in zip(aliases["locus_name"], aliases["symbol"]) if sym in X.columns
@@ -79,15 +59,8 @@ model_cv = mc.SparseRDA_CV(
 )
 model_cv.fit(X, Y)
 
-# Fixed settings instead (fast, no search):
-# column center X and Y
-# model = mc.SparseRDA(n_components=2, alpha=0.01, l1_ratio=0.5).fit(X, Y)
-
 # ------------------------------------------------------------------- 4. Visualize
 
-## Only for pwm rep.
-# from the top features aka TFs of the matrix
-# find the ones that are in Y and construct a list
 fig, axes = triplot = mc.triplot(
     model_cv.best_estimator_.A_,
     model_cv.best_estimator_.B_,
@@ -102,4 +75,31 @@ fig, axes = triplot = mc.triplot(
 plt.savefig("results/triplot_tfb.pdf", bbox_inches="tight")
 plt.show()
 
-# ------------------------------------------------------------------- 5. ASCA
+
+# ------------------------------------------------------------------- 5. Removing factors
+# only the treatment effect
+Y_treatment, resid_treatment = mc.select_terms(Y, meta, "treatment")
+
+# refit with the hyperparameters found above, now on the treatment-only Y
+model_treatment = mc.SparseRDA(
+    n_components=model_cv.best_estimator_.n_components,
+    alpha=model_cv.best_estimator_.alpha,
+    l1_ratio=model_cv.best_estimator_.l1_ratio,
+)
+model_treatment.fit(X, Y_treatment, tol=1e-5, max_iter=100)
+
+# plot: the model sees only the treatment effect, the plot gets the residuals added back
+
+fig, axes = triplot = mc.triplot(
+    model_treatment.A_,
+    model_treatment.B_,
+    meta,
+    model_treatment.variance_explained_,
+    color="treatment",
+    Y=Y_treatment,
+    tfs=True,
+    residuals=resid_treatment,
+    X=X,
+    components=((1, 2),),
+)
+plt.savefig("results/triplot_tfb_treatment_only.pdf", bbox_inches="tight")

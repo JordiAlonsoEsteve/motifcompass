@@ -67,12 +67,12 @@ def _get_alingment(kmer_list, weights, treshold_increase=0.25):
     aligner.mode = "global"
     aligner.wildcard = "_"  # Treat gaps as wildcards for gapped k-mers
     # Prohibit internal gaps to prevent "breaking" k-mers
-    aligner.target_internal_gap_score = -100
-    aligner.query_internal_gap_score = -100
+    aligner.internal_insertion_score = -100
+    aligner.internal_deletion_score = -100
 
     # Requires at least 1 overlap. To prevent trivial non-overlapping alingments
-    aligner.target_end_gap_score = -0.2
-    aligner.query_end_gap_score = -0.2
+    aligner.end_insertion_score = -0.2
+    aligner.end_deletion_score = -0.2
 
     # --- 2. SELECT ANCHOR (Highest Weight) ---
     anchor_idx = np.argmax(weights)

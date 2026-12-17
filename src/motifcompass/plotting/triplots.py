@@ -367,6 +367,8 @@ def triplot(
     B = _frame("B", B, "components x samples")
     meta = _frame("meta", meta, "one row per sample")
     pct = np.asarray(variance_explained, float)
+    # if X is present, make sure is centered
+    X = X - X.mean(axis=0) if X is not None else None
     if not len(pct) == A.shape[1] == B.shape[0]:
         raise ValueError(
             f"variance_explained ({len(pct)}), A ({A.shape[1]} components) and "
