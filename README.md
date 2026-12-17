@@ -67,15 +67,11 @@ fig, axes = mc.triplot(
 plt.show()
 
 ``` 
-## Development
-
-```bash
-pip install -e ".[dev]"
-```
 ## Using your own data: An example
 ### *Pattern Trigged Immunity*:
 
-Download the raw data, DNA, annotation and generate $\log(TPM + 1)$.
+Download the raw data, DNA, annotation and generate $\log(TPM + 1)$ and then z-scores. Note that a lot
+of care must be taken in how the data is pre-processed, since the interpretation can vary dramatically.
 ```bash
 mkdir data
 wget -O data/TAIR10_chr_all.fas.gz https://www.arabidopsis.org/api/download-files/download?filePath=Genes/TAIR10_genome_release/TAIR10_chromosome_files/TAIR10_chr_all.fas.gz 
@@ -96,14 +92,18 @@ Now generate some promoter .fasta file:
 python examples/PTI_example/generate_promoters.py data/TAIR10_chr_all.fas data/TAIR10_GFF3_genes.gff -o data/promoters.fa --upstream 1000 --downstream 200
 ```
 
-Now runnig
+Now runnig (bear in mind this does hyperparameter tuning so it might take a bit of time):
 ```bash
 examples/PTI_example/quickstart_kmer.py
 ```
 we get:
+<p align="center">
+  <img src="results/triplot_kmer.png" width="48%" alt="Triplot, k-mer representation">
+  <img src="results/triplot_kmer_time_only.png" width="48%" alt="Triplot, k-mer treatmentrepresentation">
+</p>
 
-
-
+It happens that the treatment effect is kind of the same across all of the PDAMPs (see: https://pmc.ncbi.nlm.nih.gov/articles/PMC7610817/), so there is not a lot of interesting things happening there. However, the time has a dramatic effect. The isolated time effect
+across treatments can be observed on the right.
 
 We can also use some PFM to generate a different promoter representation. For instance,
 we can use JASPAR's *Arabidopsis thaliana*, or any other collection of position probability matrices.
@@ -124,16 +124,26 @@ sed -n '/^MOTIF/,$p' data/jaspar_athaliana.meme \
 ```
 
 And we also need to download the aliases for *Arabidopsis thaliana* in [here](https://www.arabidopsis.org/api/download-files/download?filePath=Public_Data_Releases/TAIR_Data_20250930/gene_aliases_20250930.txt.gz), save it as 
-"data/gene_aliases_20250930.txt". Then run (the generation of the representation might take 30 min):
+"data/gene_aliases_20250930.txt". Then run (the generation of the representation might take some time):
 
 ```bash
 examples/PTI_example/quickstart_tfb.py
 ```
 we get:
-
+<p align="center">
+  <img src="results/triplot_tfb.png" width="48%" alt="Triplot, k-mer representation">
+  <img src="results/triplot_tfb_time_only.png" width="48%" alt="Triplot, k-mer treatmentrepresentation">
+</p>
 
 Beyond this, it is also possible to use, for example, DAP-seq data or any other way of representing 
 the promoter. You can always provide your own gene x features matrix. Bear in mind, however, that to 
 display the feature arrows and their transcript counterparts (in the case of TF binding ideas for 
 constructing the promoter representation) the naming has to be coherent between the gene x samples and 
 gene x feauture matrices. This is, the feature names should be in the index of the gene x samples matrix.
+
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+```

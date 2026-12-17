@@ -301,10 +301,11 @@ class SparseRDA_CV(BaseEstimator):
             )
         changed = [name for name in now if now[name] != before.get(name)]
         if changed:
-            raise ValueError(
+            warnings.warn(
                 f"The saved search {self.study_name!r} was made with other "
                 f"{', '.join(changed)}. Use another study_name, or another storage_dir, "
-                "to start a new search."
+                "to start a new search.",
+                RuntimeWarning,
             )
 
     # ----------------------------------------------------------------- predict

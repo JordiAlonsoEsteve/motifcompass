@@ -6,13 +6,12 @@ import pandas as pd
 import motifcompass as mc
 
 # ---------------------------------------------------------------- 1. Expression
-Y = pd.read_csv("data/PTI_TPM.csv", index_col=0)  # row names = gene names
-Y.columns = Y.columns.str.replace("PTI", "", regex=False)
+Y = pd.read_csv("data/PTI_TPM_zscore.csv", index_col=0)  # row names = gene names
+Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
 
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
 meta["time"] = [name.split("_")[1] for name in Y.columns]
-
 # ---------------------------------------------------- 2. Promoter representation
 promoters = mc.read_fasta("data/promoters.fa")  # the FASTA IDs are the gene names
 promoters.index = promoters.index.str.split("::").str[0]  # Remove the coordinates that
@@ -61,6 +60,7 @@ subprocess.run(
 )  # Run TOMTOM to check the motifs against known motifs in the JASPAR database.
 
 # ------------------------------------------------------------------- 4. Visualize
+
 fig, axes = triplot = mc.triplot(
     model_cv.best_estimator_.A_,
     model_cv.best_estimator_.B_,
@@ -73,12 +73,12 @@ fig, axes = triplot = mc.triplot(
     motifs=pwms,
     components=((1, 2),),
 )
-plt.savefig("results/triplot_kmer.pdf", bbox_inches="tight")
+plt.savefig("results/triplot_kmer.png", bbox_inches="tight")
 
 
 # ------------------------------------------------------------------- 5. Removing factors
 # only the treatment effect
-Y_treatment, resid_treatment = mc.select_terms(Y, meta, "treatment")
+Y_treatment, resid_treatment = mc.select_terms(Y, meta, "time")
 
 # refit with the hyperparameters found above, now on the treatment-only Y
 model_treatment = mc.SparseRDA(
@@ -96,6 +96,7 @@ fig, axes = triplot = mc.triplot(
     meta,
     model_treatment.variance_explained_,
     color="treatment",
+    size="time",
     Y=Y_treatment,
     tfs=None,
     motifs=pwms,
@@ -103,4 +104,4 @@ fig, axes = triplot = mc.triplot(
     X=X,
     components=((1, 2),),
 )
-plt.savefig("results/triplot_kmer_treatment_only.pdf", bbox_inches="tight")
+plt.savefig("results/triplot_kmer_time_only.png", bbox_inches="tight")

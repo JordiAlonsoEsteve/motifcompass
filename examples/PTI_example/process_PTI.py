@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 
 
-def to_TPM(counts: pd.DataFrame, gene_length: pd.DataFrame) -> pd.DataFrame:
+def to_TPM_zscore(counts: pd.DataFrame, gene_length: pd.DataFrame) -> pd.DataFrame:
     # Divide counts by gene length in kilobases
     gene_length_kb = gene_length / 1000
     rpk = counts.div(gene_length_kb["Union_Exon_Length_bp"], axis=0)
@@ -18,6 +18,13 @@ def to_TPM(counts: pd.DataFrame, gene_length: pd.DataFrame) -> pd.DataFrame:
     tpm_counts = tpm_counts.dropna()
     # Apply log1p transformation
     tpm_counts = np.log1p(tpm_counts)
+    # standardize the data (z-score normalization per gene)
+    tpm_values = tpm_counts.values
+    tpm_values = (tpm_values - tpm_values.mean(axis=1, keepdims=True)) / tpm_values.std(axis=1, keepdims=True)
+    tpm_counts = pd.DataFrame(tpm_values, index=tpm_counts.index, columns=tpm_counts.columns)
+
+    # remove any rows with NaN values after standardization
+    tpm_counts = tpm_counts.dropna()
     return tpm_counts
 
 def handle_PTI(file_path):
@@ -63,10 +70,10 @@ def handle_PTI(file_path):
 
 if __name__ == "__main__":
     counts = handle_PTI("data/PRJEB25079_UncorrectedCounts.csv")
-    tpm_counts = to_TPM(
+    tpm_counts = to_TPM_zscore(
         counts=counts.copy(),
         gene_length=pd.read_table(
             "data/gene_exon_lengths.txt", index_col=0
         ),
     )
-    tpm_counts.to_csv("data/PTI_TPM.csv")
+    tpm_counts.to_csv("data/PTI_TPM_zscore.csv")

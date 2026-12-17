@@ -11,7 +11,7 @@ aliases = aliases.drop_duplicates(subset=["symbol"])
 
 
 # ---------------------------------------------------------------- 1. Expression
-Y = pd.read_csv("data/PTI_TPM.csv", index_col=0)  # row names = gene names
+Y = pd.read_csv("data/PTI_TPM_zscore.csv", index_col=0)  # row names = gene names
 Y.columns = Y.columns.str.replace("PTI_", "", regex=False)
 meta = pd.DataFrame(index=Y.columns)
 meta["treatment"] = [name.split("_")[0] for name in Y.columns]
@@ -70,13 +70,13 @@ fig, axes = triplot = mc.triplot(
     tfs=True,
     components=((1, 2),),
 )
-plt.savefig("results/triplot_tfb.pdf", bbox_inches="tight")
-plt.show()
+plt.savefig("results/triplot_tfb.png", bbox_inches="tight")
+
 
 
 # ------------------------------------------------------------------- 5. Removing factors
 # only the treatment effect
-Y_treatment, resid_treatment = mc.select_terms(Y, meta, "treatment")
+Y_treatment, resid_treatment = mc.select_terms(Y, meta, "time")
 
 # refit with the hyperparameters found above, now on the treatment-only Y
 model_treatment = mc.SparseRDA(
@@ -94,10 +94,11 @@ fig, axes = triplot = mc.triplot(
     meta,
     model_treatment.variance_explained_,
     color="treatment",
+    size="time",
     Y=Y_treatment,
     tfs=True,
     residuals=resid_treatment,
     X=X,
     components=((1, 2),),
 )
-plt.savefig("results/triplot_tfb_treatment_only.pdf", bbox_inches="tight")
+plt.savefig("results/triplot_tfb_time_only.png", bbox_inches="tight")

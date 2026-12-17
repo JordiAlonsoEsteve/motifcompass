@@ -369,6 +369,7 @@ def triplot(
     pct = np.asarray(variance_explained, float)
     # if X is present, make sure is centered
     X = X - X.mean(axis=0) if X is not None else None
+    Y = Y - Y.mean(axis=0) if Y is not None else None
     if not len(pct) == A.shape[1] == B.shape[0]:
         raise ValueError(
             f"variance_explained ({len(pct)}), A ({A.shape[1]} components) and "

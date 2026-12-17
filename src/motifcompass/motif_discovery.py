@@ -152,8 +152,92 @@ def _get_alingment(kmer_list, weights, treshold_increase=0.25):
 def generate_PWMs_from_A(
     A_motif: pd.DataFrame, ic_threshold=10, signed=False, threshold_increase=0.25
 ) -> dict:
-    """
-    Transforms the A_motif matrix into a dictionary of PWMs for each PC.
+    """Turn the k-mer loadings of a fitted model into one sequence motif per component.
+
+    The model gives every k-mer a loading on each component, and a sparse model gives a non-zero
+    loading to only a few of them. Those k-mers are fragments of the same underlying binding site:
+    shifted by a base or two, read from the other strand, or differing at one variable position.
+    This function reassembles them into a single motif by anchored, strand-aware alignment.
+    The k-mer with the strongest loading is the anchor, and every other k-mer is slid along it, 
+    in both orientations, to the shift where it overlaps best. The aligned k-mers then vote for the
+    base at each position, each with a weight equal to its loading, and the votes become a 
+    position probability matrix.
+
+    For each component (column of ``A_motif``):
+
+    1. Keep the k-mers with a non-zero loading. With ``signed=True`` the positive and the
+       negative k-mers are handled separately, so one component can give two motifs.
+    2. Take the k-mer with the largest absolute loading as the anchor.
+    3. Align every other k-mer to the anchor. Both the k-mer and its reverse complement
+       are tried and the better one is kept. Gaps inside a k-mer are not allowed, but a
+       k-mer may hang over the ends of the anchor, so a motif can be longer than k. A
+       k-mer that aligns poorly (see ``threshold_increase``) is ignored.
+    4. At each position, add up the absolute loadings of the bases that fall there and
+       divide by the total. K-mers with larger loadings count for more. This gives a
+       position probability matrix: each row sums to 1.
+    5. Compute the total information content of the matrix (in bits, against a uniform
+       background of 0.25 per base) and keep the motif only if it is above
+       ``ic_threshold``.
+
+    Parameters
+    ----------
+    A_motif : DataFrame
+        Loadings of the k-mers on the components, usually the ``A_`` attribute of a fitted
+        model. Rows are named by the k-mer (a string of A, C, G, T), columns are the
+        components. Must not be empty. A component whose loadings are all zero is skipped.
+    ic_threshold : float, default 10
+        Minimum total information content of a motif, in bits. A position that is always
+        the same base contributes 2 bits and a position with no preference contributes 0,
+        so the most a motif of length L can reach is 2 * L bits; 10 bits is about five
+        fully conserved positions. The total is used (not the average per position), so
+        longer motifs pass more easily. Lower it to keep weaker motifs and raise it to
+        keep only sharp ones.
+    signed : bool, default False
+        How the sign of the loadings is used. If False, every k-mer with a non-zero loading
+        goes into one motif per component, weighted by its absolute loading. If True, the
+        k-mers with a positive loading and those with a negative loading give two separate
+        motifs, so that k-mers pulling in opposite directions are not mixed into one motif.
+    threshold_increase : float, default 0.25
+        How well a k-mer must align to the anchor to be added to the motif, as a fraction of
+        the score of the anchor aligned with itself (between 0 and 1). K-mers scoring below
+        ``threshold_increase`` times that score are left out. Low values admit k-mers that
+        barely overlap the anchor and blur the motif, high values keep only close matches.
+        The quickstart uses 0.75.
+
+    Returns
+    -------
+    dict of str to ndarray
+        One entry per motif that passed ``ic_threshold``. The key is ``"PC_<n>"`` when
+        ``signed=False`` and ``"PC_<n>_pos"`` or ``"PC_<n>_neg"`` when ``signed=True``,
+        where ``n`` counts the components from 1 in the order of the columns of
+        ``A_motif`` (it is the position of the column, not its label). The value is the
+        position probability matrix, an array of shape (motif length, 4) with the columns
+        in the order A, C, G, T; every row sums to 1. The dict is empty when no component
+        gives a motif above the threshold. It can be passed to ``write_meme`` and to the
+        ``motifs`` argument of ``triplot``.
+
+    Raises
+    ------
+    ValueError
+        If ``A_motif`` is not a non-empty DataFrame.
+
+    Notes
+    -----
+    Each k-mer is aligned twice (forward and reverse complement) for every component, so
+    the run time grows with the number of non-zero loadings. A sparse model, which keeps
+    few k-mers per component, makes this fast.
+
+    Examples
+    --------
+    ::
+
+        model = mc.SparseRDA(n_components=2, alpha=0).fit(X, Y)
+        pwms = mc.generate_PWMs_from_A(
+            model.A_, ic_threshold=10, threshold_increase=0.75, signed=True
+        )
+        pwms.keys()                 # for example: PC_1_pos, PC_1_neg, PC_2_pos
+        pwms["PC_1_pos"].shape      # (motif length, 4), columns A, C, G, T
+        mc.write_meme(pwms, "results/motifs.meme")
     """
     # Assert is a dataframe with non empty index otherwise raise an error
     if not isinstance(A_motif, pd.DataFrame) or A_motif.empty:
@@ -162,55 +246,30 @@ def generate_PWMs_from_A(
             "rows as k-mers (indexed) and columns as PCs."
         )
     kmers = list(A_motif.index)
-    A_values = A_motif.values
+    A_values = A_motif.to_numpy(dtype=float)
     pwms = {}
-    coverages = {}
-    ic_distribution = {}
     for c_idx in range(A_motif.shape[1]):
-        # 1. Get non-zero rows for this specific TF column
-        # These are the k-mers that the model "picked" for this TF
+        # The k-mers that the model "picked" for this component: those with a non-zero loading
         coefs = A_values[:, c_idx]
         if np.all(coefs == 0):
             continue  # Skip if all coefficients are zero
 
+        # Which k-mers make up each motif. signed: positive and negative loadings give two
+        # motifs; unsigned: every non-zero loading goes into one motif.
         if signed:
-            # separate k-mers into positive and negative contributions
-            pos_kmers = [kmer for kmer, coef in zip(kmers, coefs) if coef > 0]
-            neg_kmers = [kmer for kmer, coef in zip(kmers, coefs) if coef < 0]
-            pos_coefs = [coef for coef in coefs if coef > 0]
-            neg_coefs = [-coef for coef in coefs if coef < 0]
+            groups = [("_pos", coefs > 0), ("_neg", coefs < 0)]
+        else:
+            groups = [("", coefs != 0)]
 
-            if len(pos_kmers) != 0:
-                _, ppm_df_pos, coverage_pos = _get_alingment(
-                    pos_kmers, pos_coefs, threshold_increase
-                )
-                ic_pos = calculate_motif_ic(ppm_df_pos)
-            if len(neg_kmers) != 0:
-                _, ppm_df_neg, coverage_neg = _get_alingment(
-                    neg_kmers, neg_coefs, threshold_increase
-                )
-                ic_neg = calculate_motif_ic(ppm_df_neg)
+        for suffix, selected in groups:
+            if not selected.any():
+                continue  # e.g. a component with only positive loadings has no "neg" motif
+            # the k-mers and their weights are filtered with the same mask, so they stay paired
+            members = [kmer for kmer, keep in zip(kmers, selected) if keep]
+            weights = np.abs(coefs[selected])
+            _, ppm, _ = _get_alingment(members, weights, threshold_increase)
 
-            if ic_pos > ic_threshold and len(pos_kmers) != 0:
-                pwms[f"PC_{c_idx+1}_pos"] = ppm_df_pos
-                coverages[f"PC_{c_idx+1}_pos"] = np.mean(coverage_pos)
-                ic_distribution[f"PC_{c_idx+1}_pos"] = ic_pos
-
-            if ic_neg > ic_threshold and len(neg_kmers) != 0:
-                pwms[f"PC_{c_idx+1}_neg"] = ppm_df_neg
-                coverages[f"PC_{c_idx+1}_neg"] = np.mean(coverage_neg)
-                ic_distribution[f"PC_{c_idx+1}_neg"] = ic_neg
-
-        else:  # just look at the magnitude of the coefficients
-            coefs = np.abs(coefs)
-            coefs = coefs[coefs > 0]
-            _, ppm_df, coverage = _get_alingment(kmers, coefs, threshold_increase)
-
-            ic = calculate_motif_ic(ppm_df)
-
-            if ic > ic_threshold:
-                pwms[f"PC_{c_idx+1}"] = ppm_df
-                coverages[f"PC_{c_idx+1}"] = np.mean(coverage)
-                ic_distribution[f"PC_{c_idx+1}"] = ic
+            if calculate_motif_ic(ppm) > ic_threshold:
+                pwms[f"PC_{c_idx+1}{suffix}"] = ppm
 
     return pwms
