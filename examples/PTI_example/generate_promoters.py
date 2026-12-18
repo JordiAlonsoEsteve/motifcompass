@@ -26,7 +26,7 @@ def chrom_lengths(genome: str | Path) -> dict[str, int]:
     """{sequence name: length} from the genome FASTA (creates a .fai index next to it)."""
     fa = Fasta(str(genome))
     try:
-        return {name: len(fa[name]) for name in fa}
+        return {rec.name: len(rec) for rec in fa}
     finally:
         fa.close()
 
