@@ -11,6 +11,8 @@ Visualize the relationship between promoter features and gene expression samples
 pip install -e ".[dev]"
 ```
 
+> [!NOTE]
+> In addition, `cd-hit` and `meme` are necessary command-line tools that should be available.
 
 ## Try it
 
