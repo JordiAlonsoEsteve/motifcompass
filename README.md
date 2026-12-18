@@ -7,6 +7,7 @@ Visualize the relationship between promoter features and gene expression samples
 
 ## Installation
 
+Requires python >= 3.11
 ```bash
 pip install -e ".[dev]"
 ```
