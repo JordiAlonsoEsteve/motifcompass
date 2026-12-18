@@ -68,7 +68,7 @@ plt.show()
 
 ``` 
 ## Using your own data: An example
-### *Pattern Trigged Immunity*:
+### *Pattern Triggered Immunity*:
 
 Download the raw data, DNA, annotation and generate $\log(TPM + 1)$ and then z-scores. Note that a lot
 of care must be taken in how the data is pre-processed, since the interpretation can vary dramatically.
@@ -139,4 +139,4 @@ Beyond this, it is also possible to use, for example, DAP-seq data or any other 
 the promoter. You can always provide your own gene x features matrix. Bear in mind, however, that to 
 display the feature arrows and their transcript counterparts (in the case of TF binding ideas for 
 constructing the promoter representation) the naming has to be coherent between the gene x samples and 
-gene x feauture matrices. This is, the feature names should be in the index of the gene x samples matrix.
+gene x feature matrices. This is, the feature names should be in the index of the gene x samples matrix.
