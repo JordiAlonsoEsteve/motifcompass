@@ -81,7 +81,7 @@ wget -O data/TAIR10_GFF3_genes.gff https://www.arabidopsis.org/api/download-file
 mkdir -p data
 wget -O data/PRJEB25079_UncorrectedCounts.csv https://ftp.ebi.ac.uk/biostudies/fire/E-MTAB-/694/E-MTAB-9694/Files/PRJEB25079_UncorrectedCounts.csv
 python examples/PTI_example/gene_lengths.py
-python preprocessing_scripts/process_PTI.py
+python examples/PTI_example/process_PTI.py
 ```
 
 
@@ -94,7 +94,7 @@ python examples/PTI_example/generate_promoters.py data/TAIR10_chr_all.fas data/T
 
 Now runnig (bear in mind this does hyperparameter tuning so it might take a bit of time):
 ```bash
-examples/PTI_example/quickstart_kmer.py
+python examples/PTI_example/quickstart_kmer.py
 ```
 we get:
 <p align="center">
@@ -123,11 +123,17 @@ sed -n '/^MOTIF/,$p' data/jaspar_athaliana.meme \
   >> data/jaspar_athaliana_cleaned.meme
 ```
 
-And we also need to download the aliases for *Arabidopsis thaliana* in [here](https://www.arabidopsis.org/api/download-files/download?filePath=Public_Data_Releases/TAIR_Data_20250930/gene_aliases_20250930.txt.gz), save it as 
-"data/gene_aliases_20250930.txt". Then run (the generation of the representation might take some time):
+And we also need to download the aliases for *Arabidopsis thaliana* in and save it as "data/gene_aliases_20250930.txt":
 
 ```bash
-examples/PTI_example/quickstart_tfb.py
+wget -O data/gene_aliases_20250930.txt.gz https://www.arabidopsis.org/api/download-files/download?filePath=Public_Data_Releases/TAIR_Data_20250930/gene_aliases_20250930.txt.gz
+gunzip data/gene_aliases_20250930.txt.gz
+```
+
+Then run (the generation of the representation might take some time):
+
+```bash
+python examples/PTI_example/quickstart_tfb.py
 ```
 we get:
 <p align="center">
